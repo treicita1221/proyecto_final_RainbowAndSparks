@@ -1,10 +1,3 @@
-"""
-Piezas reutilizables de la interfaz:
-    Formulario    -> crea etiquetas + cajas de texto a partir de una lista de campos
-    Tabla         -> tabla (Treeview) con barra de desplazamiento
-    MarcoScroll   -> marco con barra de desplazamiento vertical
-    dinero()      -> 7589000 -> '7,589,000.00'
-"""
 import tkinter as tk
 from tkinter import ttk
 
@@ -17,7 +10,6 @@ def dinero(valor):
 
 
 class MarcoScroll(ttk.Frame):
-    """Frame con scroll vertical. Ponga sus widgets dentro de self.interior."""
 
     def __init__(self, padre, ancho=None, **kw):
         super().__init__(padre, **kw)
@@ -32,7 +24,6 @@ class MarcoScroll(ttk.Frame):
         self.canvas.configure(yscrollcommand=barra.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         barra.pack(side="right", fill="y")
-        # rueda del mouse
         self.interior.bind("<Enter>", lambda e: self.canvas.bind_all("<MouseWheel>", self._rueda))
         self.interior.bind("<Leave>", lambda e: self.canvas.unbind_all("<MouseWheel>"))
 
@@ -41,16 +32,12 @@ class MarcoScroll(ttk.Frame):
 
 
 class Formulario(ttk.Frame):
-    """
-    campos = lista de tuplas: (clave, etiqueta, tipo, opciones)
-        tipo: "texto", "combo", "lista" (valores separados por coma), "multilinea", "titulo"
-        clave con punto = dato anidado. Ej: "director.nombre" -> {"director": {"nombre": ...}}
-    """
 
     def __init__(self, padre, campos, **kw):
         super().__init__(padre, **kw)
         self.campos = campos
         self.widgets = {}
+        self.etiquetas = {}
         fila = 0
         for campo in campos:
             clave, etiqueta, tipo = campo[0], campo[1], campo[2]
@@ -64,12 +51,15 @@ class Formulario(ttk.Frame):
             ttk.Label(self, text=etiqueta).grid(row=fila, column=0, sticky="w", padx=(0, 8), pady=2)
             if tipo == "combo":
                 w = ttk.Combobox(self, values=opciones, width=38)
+            elif tipo == "opcion":
+                w = ttk.Combobox(self, values=opciones, width=38, state="readonly")
             elif tipo == "multilinea":
                 w = tk.Text(self, width=40, height=3, font=("Segoe UI", 9))
             else:
                 w = ttk.Entry(self, width=41)
             w.grid(row=fila, column=1, sticky="we", pady=2)
             self.widgets[clave] = (w, tipo)
+            self.etiquetas[clave] = etiqueta
             fila += 1
         self.columnconfigure(1, weight=1)
 
@@ -85,9 +75,12 @@ class Formulario(ttk.Frame):
         if tipo == "multilinea":
             w.delete("1.0", "end")
             w.insert("1.0", valor)
-        else:
-            w.delete(0, "end")
-            w.insert(0, valor)
+            return
+        estado = str(w.cget("state"))
+        w.configure(state="normal")
+        w.delete(0, "end")
+        w.insert(0, valor)
+        w.configure(state=estado)
 
     def obtener(self):
         datos = {}
@@ -116,11 +109,19 @@ class Formulario(ttk.Frame):
         w, tipo = self.widgets[clave]
         self._escribir(w, tipo, valor)
 
+    def bloquear(self, clave, bloqueado=True):
+        w, tipo = self.widgets[clave]
+        if tipo == "multilinea":
+            w.configure(state="disabled" if bloqueado else "normal")
+        else:
+            w.configure(state="readonly" if bloqueado else "normal")
+
+    def enfocar(self, clave):
+        w, _ = self.widgets[clave]
+        w.focus_set()
+
 
 class Tabla(ttk.Frame):
-    """
-    columnas = lista de tuplas (clave, titulo, ancho, es_dinero)
-    """
 
     def __init__(self, padre, columnas, alto=10, **kw):
         super().__init__(padre, **kw)
@@ -140,12 +141,14 @@ class Tabla(ttk.Frame):
         self.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
         self.arbol.tag_configure("total", font=("Segoe UI", 9, "bold"), background="#e8eef7")
+        self.arbol.tag_configure("par", background="#f5f8fc")
 
     def cargar(self, filas, fila_total=None):
         self.arbol.delete(*self.arbol.get_children())
         self.filas = list(filas)
         for i, f in enumerate(self.filas):
-            self.arbol.insert("", "end", iid=str(i), values=self._valores(f))
+            self.arbol.insert("", "end", iid=str(i), values=self._valores(f),
+                              tags=("par",) if i % 2 else ())
         if fila_total:
             self.arbol.insert("", "end", iid="total", values=self._valores(fila_total), tags=("total",))
 
@@ -163,6 +166,14 @@ class Tabla(ttk.Frame):
         if not sel or sel[0] == "total":
             return None
         return self.filas[int(sel[0])]
+
+    def seleccionar_clave(self, clave, valor):
+        for i, f in enumerate(self.filas):
+            if f.get(clave) == valor:
+                self.arbol.selection_set(str(i))
+                self.arbol.see(str(i))
+                return True
+        return False
 
     def al_seleccionar(self, funcion):
         self.arbol.bind("<<TreeviewSelect>>", lambda e: funcion(self.seleccionado()))
